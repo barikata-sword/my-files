@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>ステレオ MP3 オーディオビジュアライザー</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0d1117;
+      color: #ffffff;
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    canvas {
+      background: #161b22;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      max-width: 95vw;
+    }
+    .controls {
+      margin-top: 20px;
+      display: flex;
+      gap: 15px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    input[type="file"] {
+      background: #21262d;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      cursor: pointer;
+    }
+    audio {
+      height: 40px;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="visualizer" width="900" height="360"></canvas>
+
+  <div class="controls">
+    <input type="file" id="audioFile" accept="audio/*">
+    <audio id="audioPlayer" controls></audio>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('audioFile');
+    const audioPlayer = document.getElementById('audioPlayer');
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d');
+
+    let audioCtx;
+    let analyserL, analyserR;
+    let dataArrayL, dataArrayR;
+    let isInitialized = false;
+
+    fileInput.addEventListener('change', function () {
+      const file = this.files[0];
+      if (!file) return;
+
+      const fileURL = URL.createObjectURL(file);
+      audioPlayer.src = fileURL;
+
+      if (!isInitialized) {
+        initAudio();
+        isInitialized = true;
+      }
+
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      audioPlayer.play();
+    });
+
+    function initAudio() {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaElementSource(audioPlayer);
+
+      const splitter = audioCtx.createChannelSplitter(2);
+
+      analyserL = audioCtx.createAnalyser();
+      analyserR = audioCtx.createAnalyser();
+      analyserL.fftSize = 256;
+      analyserR.fftSize = 256;
+
+      source.connect(splitter);
+      splitter.connect(analyserL, 0);
+      splitter.connect(analyserR, 1);
+      source.connect(audioCtx.destination);
+
+      const bufferLength = analyserL.frequencyBinCount;
+      dataArrayL = new Uint8Array(bufferLength);
+      dataArrayR = new Uint8Array(bufferLength);
+
+      draw();
+    }
+
+    function draw() {
+      requestAnimationFrame(draw);
+
+      analyserL.getByteFrequencyData(dataArrayL);
+      analyserR.getByteFrequencyData(dataArrayR);
+
+      ctx.fillStyle = 'rgba(22, 27, 34, 0.35)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const halfWidth = canvas.width / 2;
+      const gap = 12;
+      const drawAreaWidth = halfWidth - gap;
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.fillRect(halfWidth - 1, 20, 2, canvas.height - 40);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('L (LEFT)', 20, 30);
+      ctx.fillText('R (RIGHT)', canvas.width - 85, 30);
+
+      const barCount = Math.floor(dataArrayL.length * 0.75);
+      const barWidth = (drawAreaWidth / barCount) - 2;
+
+      for (let i = 0; i < barCount; i++) {
+        const valL = dataArrayL[i];
+        const heightL = (valL / 255) * (canvas.height - 55);
+        const xL = i * (barWidth + 2) + 4;
+
+        ctx.fillStyle = `hsl(${190 + (i / barCount) * 60}, 90%, 60%)`;
+        ctx.fillRect(xL, canvas.height - heightL, barWidth, heightL);
+
+        const valR = dataArrayR[i];
+        const heightR = (valR / 255) * (canvas.height - 55);
+        const xR = canvas.width - ((i + 1) * (barWidth + 2)) - 2;
+
+        ctx.fillStyle = `hsl(${320 + (i / barCount) * 50}, 90%, 60%)`;
+        ctx.fillRect(xR, canvas.height - heightR, barWidth, heightR);
+      }
+    }
+  </script>
+</body>
+</html>
